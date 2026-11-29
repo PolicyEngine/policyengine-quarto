@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Validate the wordmark assets, then render test documents in every paper
 # format with and without the wordmark and check each title block. Needs
-# quarto, xelatex, xmllint, rsvg-convert, pdftoppm and ImageMagick's compare.
+# Quarto, XeLaTeX, xmllint, rsvg-convert, Poppler and ImageMagick.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-assets="$root/_extensions/policyengine/assets"
+assets="$root/_extensions/policyengine/assets/policyengine-wordmark-assets"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
@@ -21,7 +21,12 @@ check() {
   if "$@"; then ok "$description"; else not_ok "$description"; fi
 }
 has() { grep -qF -- "$2" "$1"; }
-lacks() { ! grep -qF -- "$2" "$1"; }
+lacks() {
+  local result=0
+  grep -qF -- "$2" "$1" || result=$?
+  [[ "$result" == 1 ]]
+}
+pdf_has_line() { pdftotext "$1" - | grep -Fx -- "$2" >/dev/null; }
 
 # The SVG assets must parse as XML; rsvg-convert and browsers reject a
 # comment that contains a double hyphen.
@@ -38,11 +43,11 @@ done < <(git -C "$root" ls-files '*.svg')
 # `set -e` is off.
 pdf_matches_svg() {
   local shipped="$assets/policyengine-wordmark.pdf" shipped_size fresh_size
-  local width height differing
+  local dimensions width height differing compare_status=0
   rsvg-convert --format=pdf --output="$work/fresh.pdf" \
     "$assets/policyengine-wordmark.svg" || return 1
-  shipped_size="$(pdfinfo "$shipped" | sed -n 's/^Page size: *//p')"
-  fresh_size="$(pdfinfo "$work/fresh.pdf" | sed -n 's/^Page size: *//p')"
+  shipped_size="$(pdfinfo "$shipped" | sed -n 's/^Page size: *//p')" || return 1
+  fresh_size="$(pdfinfo "$work/fresh.pdf" | sed -n 's/^Page size: *//p')" || return 1
   if [[ -z "$shipped_size" || "$shipped_size" != "$fresh_size" ]]; then
     printf '# page size: shipped %s, rebuilt %s\n' \
       "${shipped_size:-unknown}" "${fresh_size:-unknown}"
@@ -50,11 +55,17 @@ pdf_matches_svg() {
   fi
   pdftoppm -singlefile -png -r 96 "$shipped" "$work/shipped" || return 1
   pdftoppm -singlefile -png -r 96 "$work/fresh.pdf" "$work/fresh" || return 1
-  read -r width height < <(identify -format '%w %h\n' "$work/shipped.png") || return 1
-  differing="$({ compare -metric AE -fuzz 2% "$work/shipped.png" "$work/fresh.png" null: 2>&1 || true; } | awk '{print $1}')"
+  dimensions="$(identify -format '%w %h' "$work/shipped.png")" || return 1
+  read -r width height <<<"$dimensions" || return 1
+  differing="$(compare -metric AE -fuzz 2% "$work/shipped.png" "$work/fresh.png" null: 2>&1)" || compare_status=$?
+  if ((compare_status > 1)); then
+    printf '# compare failed: %s\n' "$differing"
+    return 1
+  fi
+  differing="${differing%% *}"
   printf '# %s of %s pixels differ from a fresh conversion\n' "$differing" "$((width * height))"
   awk -v d="$differing" -v n="$((width * height))" \
-    'BEGIN { exit !(d ~ /^[0-9][0-9.]*(e[+-]?[0-9]+)?$/ && n > 0 && d / n < 0.001) }'
+    'BEGIN { exit !(d ~ /^[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$/ && n > 0 && d / n < 0.001) }'
 }
 check "policyengine-wordmark.pdf matches a fresh conversion of the SVG" pdf_matches_svg
 
@@ -65,7 +76,8 @@ printf 'project:\n  type: default\n' >"$project/_quarto.yml"
 
 render() {
   local log="$work/$1.log"
-  if (cd "$project" && quarto render "$1/paper.qmd" -M keep-tex:true) >"$log" 2>&1; then
+  local stem="${2:-paper}"
+  if (cd "$project" && quarto render "$1/$stem.qmd" -M keep-tex:true) >"$log" 2>&1; then
     ok "$1 renders"
   else
     not_ok "$1 renders"
@@ -74,8 +86,9 @@ render() {
   fi
 }
 
-wordmark_tex=']{policyengine-wordmark.pdf}'
-wordmark_html='<img class="policyengine-wordmark" src="policyengine-wordmark.svg" alt="PolicyEngine">'
+wordmark_tex=']{policyengine-wordmark-assets/policyengine-wordmark.pdf}'
+wordmark_svg='policyengine-wordmark-assets/policyengine-wordmark.svg'
+wordmark_html="<img class=\"policyengine-wordmark\" src=\"$wordmark_svg\" alt=\"PolicyEngine\">"
 theme_affiliation_tex='\color{policyenginemuted} PolicyEngine\par}'
 affiliation_html='<span class="affiliation">PolicyEngine</span>'
 
@@ -87,17 +100,18 @@ if render example; then
   check "example PDF includes the wordmark" has "$d/paper.tex" "$wordmark_tex"
   check "example PDF exists" test -s "$d/paper.pdf"
   check "example HTML includes the wordmark" has "$d/paper.html" "$wordmark_html"
-  check "example HTML wordmark file sits beside the page" test -s "$d/policyengine-wordmark.svg"
+  check "example HTML wordmark file sits beside the page" test -s "$d/$wordmark_svg"
   check "example HTML keeps the author affiliation" has "$d/paper.html" "$affiliation_html"
 fi
 
 case_document() {
   mkdir -p "$project/$1"
-  cat >"$project/$1/paper.qmd"
+  cat >"$project/$1/${2:-paper}.qmd"
 }
 
+# Exercise a document and a sibling SVG with the same basename as the wordmark.
 # Without author affiliations, the wordmark replaces the theme byline.
-case_document no-affiliation <<'EOF'
+case_document no-affiliation policyengine-wordmark <<'EOF'
 ---
 title: "No affiliation"
 author: Ada Example
@@ -107,12 +121,16 @@ format:
 ---
 Body.
 EOF
-if render no-affiliation; then
-  d="$project/no-affiliation"
-  check "no-affiliation PDF includes the wordmark" has "$d/paper.tex" "$wordmark_tex"
-  check "no-affiliation PDF omits the theme byline" lacks "$d/paper.tex" "$theme_affiliation_tex"
-  check "no-affiliation HTML includes the wordmark" has "$d/paper.html" "$wordmark_html"
-  check "no-affiliation HTML omits the theme byline" lacks "$d/paper.html" "policyengine-affiliations"
+d="$project/no-affiliation/policyengine-wordmark"
+authored_svg='<svg xmlns="http://www.w3.org/2000/svg"><title>Local artwork</title></svg>'
+printf '%s\n' "$authored_svg" >"$d.svg"
+if render no-affiliation policyengine-wordmark; then
+  check "no-affiliation PDF includes the wordmark" has "$d.tex" "$wordmark_tex"
+  check "no-affiliation PDF preserves the wordmark text" pdf_has_line "$d.pdf" PolicyEngine
+  check "no-affiliation PDF omits the theme byline" lacks "$d.tex" "$theme_affiliation_tex"
+  check "no-affiliation HTML includes the wordmark" has "$d.html" "$wordmark_html"
+  check "no-affiliation HTML omits the theme byline" lacks "$d.html" "policyengine-affiliations"
+  check "render preserves the authored SVG" has "$d.svg" "$authored_svg"
 fi
 
 # `wordmark: false` removes it from both formats and restores the byline.
@@ -167,7 +185,7 @@ EOF
 if render embedded; then
   d="$project/embedded"
   check "embedded HTML inlines the wordmark" has "$d/paper.html" 'class="policyengine-wordmark" src="data:image/svg+xml;base64,'
-  check "embedded HTML does not link the wordmark file" lacks "$d/paper.html" 'src="policyengine-wordmark.svg"'
+  check "embedded HTML does not link the wordmark file" lacks "$d/paper.html" "src=\"$wordmark_svg\""
 fi
 
 # The base extension's HTML format shares the partials. Its PDF format is not
@@ -196,7 +214,7 @@ printf -- '---\ntitle: "In a website"\nformat: policyengine-paper-html\n---\nBod
 if (cd "$site" && quarto render) >"$work/site.log" 2>&1; then
   ok "website renders"
   check "website output includes the wordmark" has "$site/_site/papers/paper.html" "$wordmark_html"
-  check "website output copies the wordmark file" test -s "$site/_site/papers/policyengine-wordmark.svg"
+  check "website output copies the wordmark file" test -s "$site/_site/papers/$wordmark_svg"
 else
   not_ok "website renders"
   sed 's/^/    /' "$work/site.log"

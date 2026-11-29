@@ -17,7 +17,7 @@ contributes:
         - margin=1.1in
       format-resources:
         - fonts
-        - assets/policyengine-wordmark.pdf
+        - assets/policyengine-wordmark-assets
       colorlinks: true
       # Source: policyengine-ui-kit/src/theme/tokens.css:51 (--border).
       code-block-border-left: "#E2E8F0"
@@ -36,6 +36,6 @@ contributes:
         - policyengine.scss
       css: fonts.css
       format-resources:
-        - assets/policyengine-wordmark.svg
+        - assets/policyengine-wordmark-assets
       template-partials:
         - partials/title-block.html

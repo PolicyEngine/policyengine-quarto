@@ -26,20 +26,20 @@ Metadata:
 
 See `example/paper.qmd` for a minimal two-format paper.
 
-Rendering copies the format's resources beside the document: `fonts/` and
-`policyengine-wordmark.pdf` for PDF, `policyengine-wordmark.svg` for HTML.
-Projects with an output directory also copy the SVG beside each page. Add these
-copies to `.gitignore`.
+Rendering copies `policyengine-wordmark-assets/` beside the document for both
+formats and `fonts/` for PDF. Projects with an output directory also copy the
+linked SVG into the corresponding asset directory beside each HTML page. Add
+these generated directories to `.gitignore`.
 
 ## Development
 
 `scripts/check.sh` validates the SVG assets, confirms the committed PDF
 wordmark still matches the SVG, and renders test documents in every paper
 format with and without the wordmark. It needs Quarto, XeLaTeX, xmllint,
-rsvg-convert, pdftoppm and ImageMagick; CI runs it on every pull request.
+rsvg-convert, Poppler utilities and ImageMagick. CI runs it on every pull request.
 
 The PDF wordmark is a vector conversion of
-`_extensions/policyengine/assets/policyengine-wordmark.svg`, committed so
+`_extensions/policyengine/assets/policyengine-wordmark-assets/policyengine-wordmark.svg`, committed so
 rendering needs no conversion step. After editing the SVG, run
 `scripts/build-wordmark-pdf.sh` and commit both files.
 

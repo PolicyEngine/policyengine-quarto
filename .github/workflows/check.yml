@@ -16,8 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The extensions declare quarto-required >=1.7.0; test that floor and
-        # the stable release current when this was written (2026-11-18).
+        # Test a stable Quarto 1.7 release and the stable release current
+        # when this was written (2026-11-18).
         quarto: ["1.7.34", "1.11.9"]
     steps:
       - uses: actions/checkout@v7

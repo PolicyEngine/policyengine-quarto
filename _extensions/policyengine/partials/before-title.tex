@@ -5,9 +5,11 @@
 \usepackage{titlesec}
 \usepackage{etoolbox}
 \usepackage{xurl}
-% Quarto's template loads graphicx only under its `graphics` variable; the
-% title block's wordmark needs it regardless.
+$if(wordmark)$
+% The title block needs graphicx even in documents with no body figures.
 \usepackage{graphicx}
+\usepackage{accsupp}
+$endif$
 
 \setmainfont[
   Path={$policyengine-font-dir$/inter/},

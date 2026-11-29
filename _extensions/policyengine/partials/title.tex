@@ -4,7 +4,10 @@
   \setlength{\parindent}{0pt}%
   \begin{flushleft}
     $if(wordmark)$
-    \includegraphics[height=0.3in,alt={$policyengine-theme.wordmark-alt$}]{$policyengine-theme.wordmark-pdf$}\par
+    % ActualText makes the vector wordmark extractable in untagged PDFs.
+    \leavevmode\BeginAccSupp{space,method=escape,ActualText={$policyengine-theme.wordmark-alt$}}%
+    \includegraphics[height=0.3in,alt={$policyengine-theme.wordmark-alt$}]{$policyengine-theme.wordmark-pdf$}%
+    \EndAccSupp{}\par
     \vspace{1.6em}
     $endif$
     {\policyenginemono\fontsize{7}{9}\selectfont
