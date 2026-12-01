@@ -286,6 +286,20 @@ if render linked; then
   check "linked HTML keeps the linked byline" has "$d/paper.html" '<span class="affiliation"><a href="https://policyengine.org">PolicyEngine</a></span>'
 fi
 
+# Backslash-escaped straight quotes in wordmark-alt stay straight, and the
+# alt attribute escapes them instead of ending early.
+{
+  printf -- '---\ntitle: "Quoted alt"\nauthor: Ada Example\n'
+  awk '/^  wordmark-alt: PolicyEngine$/ { print "  wordmark-alt: '"'"'Policy \\\"Engine\\\" & Co'"'"'"; next } { print }' \
+    "$root/_extensions/policyengine/theme-policyengine.yml"
+  printf 'format: policyengine-paper-html\n---\nBody.\n'
+} | case_document quoted-alt
+if render quoted-alt; then
+  d="$project/quoted-alt"
+  check "quoted-alt fixture escapes the quotes" has "$d/paper.qmd" "wordmark-alt: 'Policy \\\"Engine\\\" & Co'"
+  check "quoted-alt HTML alt escapes the quotes" has "$d/paper.html" 'alt="Policy &quot;Engine&quot; &amp; Co">'
+fi
+
 # YAML 1.2 reads `no` as a string; it turns the wordmark off too.
 case_document string-off <<'EOF'
 ---

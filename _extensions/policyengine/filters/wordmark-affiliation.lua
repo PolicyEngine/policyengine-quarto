@@ -3,8 +3,9 @@
 --   policyengine-wordmark-show: `wordmark` is on and the theme names this
 --     format's asset. A theme map without the asset keys (such as one copied
 --     from version 1.0.0) renders without the wordmark instead of failing.
---   policyengine-wordmark-alt-text: wordmark-alt as plain text, for the HTML
---     alt attribute and the PDF's ActualText.
+--   policyengine-wordmark-alt-text: wordmark-alt as plain text, for the PDF's
+--     alt key and ActualText. HTML gets it already escaped for an attribute,
+--     because pandoc leaves a straight double quote unescaped in text.
 --   policyengine-wordmark-shows-affiliation: the theme's fallback affiliation
 --     is plain text equal to wordmark-alt, so the wordmark already names it
 --     and the partials skip that byline. A linked or formatted affiliation
@@ -22,6 +23,13 @@ local function text(value)
     return ""
   end
   return stringify(value)
+end
+
+local function attribute(value)
+  return (value:gsub("[&<>\"']", {
+    ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;",
+    ['"'] = "&quot;", ["'"] = "&#39;",
+  }))
 end
 
 -- YAML 1.2 reads `no` and `off` as strings; treat them as false.
@@ -64,7 +72,12 @@ function Meta(meta)
       and text(theme[asset]) ~= "" then
     local alt = text(theme["wordmark-alt"])
     meta["policyengine-wordmark-show"] = true
-    meta["policyengine-wordmark-alt-text"] = alt
+    if FORMAT:match("html") then
+      meta["policyengine-wordmark-alt-text"] =
+        pandoc.MetaInlines({ pandoc.RawInline("html", attribute(alt)) })
+    else
+      meta["policyengine-wordmark-alt-text"] = alt
+    end
     local affiliation = theme.affiliation
     if alt ~= "" and plain(affiliation) and text(affiliation) == alt then
       meta["policyengine-wordmark-shows-affiliation"] = true
