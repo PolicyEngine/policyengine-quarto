@@ -8,48 +8,50 @@
 $if(policyengine-wordmark-show)$
 % Quarto's template loads graphicx only while its `graphics` variable is set.
 \usepackage{graphicx}
-% \policyenginewordmark{<alt text>}{<file>} sets the title-block wordmark.
-% In an untagged XeLaTeX PDF it wraps the image in a /Span whose ActualText
-% names the wordmark for text extraction. Poppler substitutes ActualText only
-% for glyphs inside the span, so the span also holds a zero-width space glyph
-% from the current font. `pdf:code` writes the operators in place;
-% `pdf:content` would put each in its own q/cm/Q and detach the span from the
-% image. A tagged PDF carries the name in the figure's /Alt instead, so the
-% span is left out there.
+% \policyenginewordmark{<alt text>}{<alt as UTF-16BE hex>}{<file>} sets the
+% title-block wordmark; filters/wordmark-affiliation.lua derives both alt
+% forms. In an untagged PDF from XeLaTeX or LuaLaTeX it wraps the image in a
+% /Span whose ActualText names the wordmark for text extraction. Poppler
+% substitutes ActualText only for glyphs inside the span, so the span also
+% holds a space glyph in a zero-width box. The glyph follows the image:
+% Poppler places the ActualText with the transformation in force at EMC, and
+% LuaTeX leaves the image's translation in place until it next sets text.
+% Under XeTeX, `pdf:code` writes the operators in place; `pdf:content` would
+% put each in its own q/cm/Q and detach the span from the image. LuaTeX's
+% `page` literal closes any open text object first. A tagged PDF carries the
+% name in the figure's /Alt instead, so the span is left out there.
 \ExplSyntaxOn
-\prg_new_conditional:Npnn \__policyengine_wordmark_if_actualtext: { TF }
+% A plain backslash for the alt text, which is never typeset.
+\cs_new:Npx \policyenginebackslash { \c_backslash_str }
+\cs_new_protected:Npn \__policyengine_wordmark_literal:n #1
   {
-    \sys_if_engine_xetex:TF
+    \sys_if_engine_luatex:TF
+      { \tex_pdfextension:D literal ~ page {#1} }
+      { \special { pdf:code ~ #1 } }
+  }
+\prg_new_conditional:Npnn \__policyengine_wordmark_if_actualtext:n #1 { TF }
+  {
+    \bool_lazy_and:nnTF
+      { ! \tl_if_blank_p:n {#1} }
+      { \bool_lazy_or_p:nn { \sys_if_engine_xetex_p: } { \sys_if_engine_luatex_p: } }
       {
-        \cs_if_exist:NTF \pdfstringdef
-          {
-            \cs_if_exist:NTF \tag_if_active:TF
-              { \tag_if_active:TF { \prg_return_false: } { \prg_return_true: } }
-              { \prg_return_true: }
-          }
-          { \prg_return_false: }
+        \cs_if_exist:NTF \tag_if_active:TF
+          { \tag_if_active:TF { \prg_return_false: } { \prg_return_true: } }
+          { \prg_return_true: }
       }
       { \prg_return_false: }
   }
-\NewDocumentCommand \policyenginewordmark { m m }
+\NewDocumentCommand \policyenginewordmark { m m m }
   {
     \mode_leave_vertical:
-    \__policyengine_wordmark_if_actualtext:TF
+    \__policyengine_wordmark_if_actualtext:nTF {#2}
       {
-        \pdfstringdef \l__policyengine_wordmark_alt_tl {#1}
-        \use:e
-          {
-            \special
-              {
-                pdf:code ~ /Span ~ << /ActualText ~
-                ( \l__policyengine_wordmark_alt_tl ) >> ~ BDC
-              }
-          }
-        \hbox_overlap_right:n { \char 32 \scan_stop: }
-        \includegraphics [ height = 0.3in , alt = {#1} ] {#2}
-        \special { pdf:code ~ EMC }
+        \__policyengine_wordmark_literal:n { /Span ~ << /ActualText ~ <#2> >> ~ BDC }
+        \includegraphics [ height = 0.3in , alt = {#1} ] {#3}
+        \hbox_overlap_left:n { \char 32 \scan_stop: }
+        \__policyengine_wordmark_literal:n { EMC }
       }
-      { \includegraphics [ height = 0.3in , alt = {#1} ] {#2} }
+      { \includegraphics [ height = 0.3in , alt = {#1} ] {#3} }
   }
 \ExplSyntaxOff
 $endif$

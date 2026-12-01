@@ -39,20 +39,23 @@ HTML page. Add these generated directories to `.gitignore`.
 
 The PDF title block passes an `alt` key to `\includegraphics`, which graphicx
 has accepted since the LaTeX release of November 2021; TeX Live 2022 and later
-include it. In an untagged PDF the wordmark also carries its name as
-ActualText, so text extraction and search find "PolicyEngine" where the
-wordmark sits.
+include it. In an untagged PDF from XeLaTeX (the formats' engine) or
+LuaLaTeX, the wordmark also carries its name as ActualText, so text
+extraction and search read "PolicyEngine" as the title block's first line. In
+a tagged PDF (Quarto's `pdf-standard`), the figure's `/Alt` holds the name
+instead.
 
 ## Development
 
 `scripts/check.sh` validates the SVG assets and checks that the committed PDF
 wordmark still matches the SVG: at most 0.1% of pixels may differ at 96 dpi,
 and a control confirms that recolouring one letter fails. It then renders both
-paper formats, and the base HTML format, with and without the wordmark, and
-checks each title block: the wordmark's place and text, the byline rules,
-special characters, the opt-outs, embedded HTML and a website project. It
-needs Quarto, XeLaTeX, xmllint, rsvg-convert, Poppler utilities and
-ImageMagick 6 or 7. CI runs it on every pull request.
+paper formats with and without the wordmark, and the base HTML format with it,
+and checks each title block: the wordmark's place and text, the byline rules,
+special characters in the alt text, a LuaLaTeX render, the opt-outs, embedded
+HTML and a website project. It needs Quarto, XeLaTeX, LuaLaTeX, xmllint,
+rsvg-convert, Poppler utilities and ImageMagick 6 or 7. CI runs it on every
+pull request.
 
 The PDF wordmark is a vector conversion of
 `_extensions/policyengine/assets/policyengine-wordmark-assets/policyengine-wordmark.svg`, committed so

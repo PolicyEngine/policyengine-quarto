@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Validate the wordmark assets, then render test documents in both paper
-# formats, and the base HTML format, with and without the wordmark, and check
-# each title block. Needs Quarto, XeLaTeX, xmllint, rsvg-convert, Poppler and
-# ImageMagick 6 or 7.
+# formats with and without the wordmark, and in the base HTML format with it,
+# and check each title block. Needs Quarto, XeLaTeX, LuaLaTeX, xmllint,
+# rsvg-convert, Poppler and ImageMagick 6 or 7.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -29,12 +29,15 @@ lacks() {
 }
 pdf_has_line() { pdftotext "$1" - | grep -Fx -- "$2" >/dev/null; }
 pdf_line_count() { pdftotext "$1" - | grep -cFx -- "$2" || true; }
-# The first non-blank line of page 1's text, in Poppler's reading order.
-pdf_starts_with() {
-  local first
-  first="$(pdftotext -l 1 "$1" - | awk 'NF { print; exit }')" || return 1
-  [[ "$first" == "$2" ]]
+pdf_lines_containing() { pdftotext "$1" - | grep -cF -- "$2" || true; }
+# pdf_line_is FILE N TEXT: the Nth non-blank line of page 1's text, in
+# Poppler's reading order, is TEXT.
+pdf_line_is() {
+  local line
+  line="$(pdftotext -l 1 "$1" - | awk -v n="$2" 'NF && ++i == n { print }')" || return 1
+  [[ "$line" == "$3" ]]
 }
+pdf_producer_is_luatex() { pdfinfo "$1" | grep '^Producer:.*LuaTeX' >/dev/null; }
 html_wordmark_heads_block() {
   awk '/class="policyengine-wordmark"/ && !w { w = NR }
        /class="policyengine-kicker"/ && !k { k = NR }
@@ -139,11 +142,12 @@ render() {
   fi
 }
 
-wordmark_tex='\policyenginewordmark{PolicyEngine}{policyengine-wordmark-assets/policyengine-wordmark.pdf}'
+wordmark_tex='\policyenginewordmark{PolicyEngine}{FEFF0050006F006C0069006300790045006E00670069006E0065}{policyengine-wordmark-assets/policyengine-wordmark.pdf}'
 wordmark_svg='policyengine-wordmark-assets/policyengine-wordmark.svg'
 wordmark_html="<img class=\"policyengine-wordmark\" src=\"$wordmark_svg\" alt=\"PolicyEngine\">"
 theme_affiliation_tex='\color{policyenginemuted} PolicyEngine\par}'
 affiliation_html='<span class="affiliation">PolicyEngine</span>'
+kicker='Σ WORKING PAPER'
 
 # The shipped example: wordmark by default, author affiliation kept.
 mkdir -p "$project/example"
@@ -179,7 +183,8 @@ authored_svg='<svg xmlns="http://www.w3.org/2000/svg"><title>Local artwork</titl
 printf '%s\n' "$authored_svg" >"$d.svg"
 if render no-affiliation policyengine-wordmark; then
   check "no-affiliation PDF includes the wordmark" has "$d.tex" "$wordmark_tex"
-  check "no-affiliation PDF text starts with the wordmark's name" pdf_starts_with "$d.pdf" PolicyEngine
+  check "no-affiliation PDF text starts with the wordmark's name" pdf_line_is "$d.pdf" 1 PolicyEngine
+  check "no-affiliation PDF text puts the kicker second" pdf_line_is "$d.pdf" 2 "$kicker"
   check "no-affiliation PDF text names PolicyEngine once" test "$(pdf_line_count "$d.pdf" PolicyEngine)" = 1
   check "no-affiliation PDF omits the theme byline" lacks "$d.tex" "$theme_affiliation_tex"
   check "no-affiliation HTML includes the wordmark" has "$d.html" "$wordmark_html"
@@ -250,7 +255,8 @@ theme_case same-name "Same name" '
 if render same-name; then
   d="$project/same-name"
   check "same-name fixture sets both values" test "$(grep -cF "\"$name\"" "$d/paper.qmd")" = 2
-  check "same-name PDF text starts with the plain name" pdf_starts_with "$d/paper.pdf" "$name"
+  check "same-name PDF text starts with the plain name" pdf_line_is "$d/paper.pdf" 1 "$name"
+  check "same-name PDF text puts the kicker second" pdf_line_is "$d/paper.pdf" 2 "$kicker"
   check "same-name PDF text omits the theme byline" test "$(pdf_line_count "$d/paper.pdf" "$name")" = 1
   check "same-name HTML alt is the escaped name" has "$d/paper.html" 'alt="R&amp;D 100% Policy_Lab #1 España"'
   check "same-name HTML omits the theme byline" lacks "$d/paper.html" "policyengine-affiliations"
@@ -270,6 +276,20 @@ if render no-assets; then
   check "no-assets PDF prints the theme byline" has "$d/paper.tex" "$theme_affiliation_tex"
   check "no-assets HTML omits the wordmark" lacks "$d/paper.html" 'class="policyengine-wordmark"'
   check "no-assets HTML prints the theme byline" has "$d/paper.html" "$affiliation_html"
+fi
+
+# Each format checks its own asset: a theme that turns off only the PDF
+# asset keeps the wordmark in HTML.
+theme_case pdf-asset-off "PDF asset off" '
+  /^  wordmark-pdf:/ { print "  wordmark-pdf: false"; next }
+  { print }'
+if render pdf-asset-off; then
+  d="$project/pdf-asset-off"
+  check "pdf-asset-off fixture turns off the PDF asset" has "$d/paper.qmd" "  wordmark-pdf: false"
+  check "pdf-asset-off PDF omits the wordmark" lacks "$d/paper.tex" "policyenginewordmark"
+  check "pdf-asset-off PDF prints the theme byline" has "$d/paper.tex" "$theme_affiliation_tex"
+  check "pdf-asset-off HTML includes the wordmark" has "$d/paper.html" "$wordmark_html"
+  check "pdf-asset-off HTML omits the theme byline" lacks "$d/paper.html" "policyengine-affiliations"
 fi
 
 # A linked theme affiliation keeps its byline, and its link, beside the
@@ -300,28 +320,85 @@ if render quoted-alt; then
   check "quoted-alt HTML alt escapes the quotes" has "$d/paper.html" 'alt="Policy &quot;Engine&quot; &amp; Co">'
 fi
 
-# YAML 1.2 reads `no` as a string; it turns the wordmark off too.
-case_document string-off <<'EOF'
+# Smart quotes, dashes, TeX specials, a backslash (escaped in Markdown) and
+# characters beyond the Basic Multilingual Plane in wordmark-alt reach the
+# PDF's text and the HTML alt as characters, not as TeX spellings. The theme's
+# affiliation is the same text, quotations included, so no byline prints.
+read -r alt_yaml <<'EOF'
+'"Policy" Engine -- R&D 50% #1 _x {g} $5 ~ ^ a\\b... 政策 𝔸'
+EOF
+read -r alt_text <<'EOF'
+“Policy” Engine – R&D 50% #1 _x {g} $5 ~ ^ a\b… 政策 𝔸
+EOF
+read -r alt_tex <<'EOF'
+\policyenginewordmark{“Policy” Engine – R\&D 50\% \#1 \_x \{g\} \$5 \string~ \string^ a\policyenginebackslash{}b… 政策 𝔸}{
+EOF
+read -r alt_html <<'EOF'
+alt="“Policy” Engine – R&amp;D 50% #1 _x {g} $5 ~ ^ a\b… 政策 𝔸">
+EOF
+# alt_case NAME FORMATS writes a case whose theme map carries that text as
+# both alt text and affiliation; FORMATS is the YAML under `format:`, with \n
+# escapes.
+alt_case() {
+  {
+    printf -- '---\ntitle: "Alt characters"\nauthor: Ada Example\n'
+    ALT="$alt_yaml" awk '/^  (wordmark-alt|affiliation): PolicyEngine$/ { print "  " $1 " " ENVIRON["ALT"]; next } { print }' \
+      "$root/_extensions/policyengine/theme-policyengine.yml"
+    printf 'format:\n%b---\nBody.\n' "$2"
+  } | case_document "$1"
+}
+alt_case alt-characters '  policyengine-paper-pdf: default\n  policyengine-paper-html: default\n'
+if render alt-characters; then
+  d="$project/alt-characters"
+  check "alt-characters fixture sets the alt text" has "$d/paper.qmd" "  wordmark-alt: $alt_yaml"
+  check "alt-characters fixture sets the affiliation" has "$d/paper.qmd" "  affiliation: $alt_yaml"
+  check "alt-characters PDF alt key escapes only TeX specials" has "$d/paper.tex" "$alt_tex"
+  check "alt-characters PDF text starts with the alt text" pdf_line_is "$d/paper.pdf" 1 "$alt_text"
+  check "alt-characters PDF text puts the kicker second" pdf_line_is "$d/paper.pdf" 2 "$kicker"
+  # A typeset byline would lack the CJK and astral glyphs, so match a part.
+  check "alt-characters PDF text has the name once, with no byline" test "$(pdf_lines_containing "$d/paper.pdf" "Engine – R&D 50%")" = 1
+  check "alt-characters HTML alt holds the same characters" has "$d/paper.html" "$alt_html"
+  check "alt-characters HTML omits the theme byline" lacks "$d/paper.html" "policyengine-affiliations"
+fi
+
+# LuaLaTeX writes the same ActualText span with its own literal.
+alt_case lualatex '  policyengine-paper-pdf:\n    pdf-engine: lualatex\n'
+if render lualatex; then
+  d="$project/lualatex"
+  check "lualatex PDF comes from LuaTeX" pdf_producer_is_luatex "$d/paper.pdf"
+  check "lualatex PDF text starts with the alt text" pdf_line_is "$d/paper.pdf" 1 "$alt_text"
+  check "lualatex PDF text puts the kicker second" pdf_line_is "$d/paper.pdf" 2 "$kicker"
+  check "lualatex PDF text names the alt text once" test "$(pdf_line_count "$d/paper.pdf" "$alt_text")" = 1
+fi
+
+# YAML 1.2 reads `no` and `off` as strings; they turn the wordmark off too.
+for value in no off; do
+  case_document "string-$value" <<EOF
 ---
-title: "String off"
+title: "String $value"
 author: Ada Example
-wordmark: no
+wordmark: $value
 format: policyengine-paper-html
 ---
 Body.
 EOF
-if render string-off; then
-  d="$project/string-off"
-  check "string-off HTML omits the wordmark" lacks "$d/paper.html" 'class="policyengine-wordmark"'
-  check "string-off HTML prints the theme byline" has "$d/paper.html" "$affiliation_html"
-fi
+  if render "string-$value"; then
+    d="$project/string-$value"
+    check "string-$value HTML omits the wordmark" lacks "$d/paper.html" 'class="policyengine-wordmark"'
+    check "string-$value HTML prints the theme byline" has "$d/paper.html" "$affiliation_html"
+  fi
+done
 
-# `wordmark: false` removes it from both formats and restores the byline.
+# `wordmark: false` removes it from both formats and restores the byline. The
+# document also sets the filter's derived keys, which the filter discards.
 case_document opt-out <<'EOF'
 ---
 title: "Opt out"
 author: Ada Example
 wordmark: false
+policyengine-wordmark-show: true
+policyengine-wordmark-shows-affiliation: true
+policyengine-wordmark-alt-hex: FEFF0041
 format:
   policyengine-paper-pdf: default
   policyengine-paper-html: default

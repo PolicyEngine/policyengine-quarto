@@ -22,11 +22,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install XeLaTeX and image tools
+      - name: Install XeLaTeX, LuaLaTeX and image tools
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
-            texlive-xetex texlive-latex-recommended texlive-latex-extra \
+            texlive-xetex texlive-luatex texlive-latex-recommended texlive-latex-extra \
             texlive-fonts-recommended lmodern \
             libxml2-utils librsvg2-bin poppler-utils imagemagick
 
