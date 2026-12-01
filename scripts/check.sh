@@ -43,9 +43,17 @@ done < <(git -C "$root" ls-files '*.svg')
 # `set -e` is off.
 pdf_matches_svg() {
   local shipped="$assets/policyengine-wordmark.pdf" shipped_size fresh_size
-  local dimensions width height differing compare_status=0
+  local shipped_pages fresh_pages dimensions width height differing compare_status=0
   rsvg-convert --format=pdf --output="$work/fresh.pdf" \
     "$assets/policyengine-wordmark.svg" || return 1
+  # pdftoppm -singlefile rasterizes page 1 only, so each file must have one.
+  shipped_pages="$(pdfinfo "$shipped" | sed -n 's/^Pages: *//p')" || return 1
+  fresh_pages="$(pdfinfo "$work/fresh.pdf" | sed -n 's/^Pages: *//p')" || return 1
+  if [[ "$shipped_pages" != 1 || "$fresh_pages" != 1 ]]; then
+    printf '# pages: shipped %s, rebuilt %s\n' \
+      "${shipped_pages:-unknown}" "${fresh_pages:-unknown}"
+    return 1
+  fi
   shipped_size="$(pdfinfo "$shipped" | sed -n 's/^Page size: *//p')" || return 1
   fresh_size="$(pdfinfo "$work/fresh.pdf" | sed -n 's/^Page size: *//p')" || return 1
   if [[ -z "$shipped_size" || "$shipped_size" != "$fresh_size" ]]; then
@@ -133,6 +141,47 @@ if render no-affiliation policyengine-wordmark; then
   check "render preserves the authored SVG" has "$d.svg" "$authored_svg"
 fi
 
+# An author affiliation other than the fallback prints beside the wordmark.
+case_document author-affiliation <<'EOF'
+---
+title: "Author affiliation"
+author:
+  - name: Ada Example
+    affiliations:
+      - name: Example University
+format:
+  policyengine-paper-pdf: default
+  policyengine-paper-html: default
+---
+Body.
+EOF
+if render author-affiliation; then
+  d="$project/author-affiliation"
+  check "author-affiliation PDF includes the wordmark" has "$d/paper.tex" "$wordmark_tex"
+  check "author-affiliation PDF prints the author affiliation" pdf_has_line "$d/paper.pdf" "Example University"
+  check "author-affiliation HTML includes the wordmark" has "$d/paper.html" "$wordmark_html"
+  check "author-affiliation HTML prints the author affiliation" has "$d/paper.html" '<span class="affiliation">Example University</span>'
+fi
+
+# A theme whose fallback affiliation differs from the wordmark's text keeps
+# that byline beside the wordmark. Document metadata replaces the whole
+# policyengine-theme map, so the case copies the shipped map and changes
+# only the affiliation.
+{
+  printf -- '---\ntitle: "Theme affiliation"\nauthor: Ada Example\n'
+  sed 's/^  affiliation: PolicyEngine$/  affiliation: Example Institute/' \
+    "$root/_extensions/policyengine/theme-policyengine.yml"
+  printf 'format:\n  policyengine-paper-pdf: default\n  policyengine-paper-html: default\n---\nBody.\n'
+} | case_document theme-affiliation
+if render theme-affiliation; then
+  d="$project/theme-affiliation"
+  check "theme-affiliation fixture changes the affiliation" has "$d/paper.qmd" "affiliation: Example Institute"
+  check "theme-affiliation PDF includes the wordmark" has "$d/paper.tex" "$wordmark_tex"
+  check "theme-affiliation PDF prints the theme byline" pdf_has_line "$d/paper.pdf" "Example Institute"
+  check "theme-affiliation HTML includes the wordmark" has "$d/paper.html" "$wordmark_html"
+  check "theme-affiliation HTML prints the theme byline" has "$d/paper.html" '<span class="affiliation">Example Institute</span>'
+fi
+
 # `wordmark: false` removes it from both formats and restores the byline.
 case_document opt-out <<'EOF'
 ---
@@ -168,7 +217,9 @@ EOF
 if render pdf-opt-out; then
   d="$project/pdf-opt-out"
   check "pdf-opt-out PDF omits the wordmark" lacks "$d/paper.tex" "policyengine-wordmark"
+  check "pdf-opt-out PDF prints the theme byline" has "$d/paper.tex" "$theme_affiliation_tex"
   check "pdf-opt-out HTML includes the wordmark" has "$d/paper.html" "$wordmark_html"
+  check "pdf-opt-out HTML omits the theme byline" lacks "$d/paper.html" "policyengine-affiliations"
 fi
 
 # Self-contained HTML embeds the SVG instead of linking it.
@@ -202,6 +253,7 @@ Body.
 EOF
 if render base-html; then
   check "base-html includes the wordmark" has "$project/base-html/paper.html" "$wordmark_html"
+  check "base-html wordmark file sits beside the page" test -s "$project/base-html/$wordmark_svg"
 fi
 
 # Projects with an output directory copy the wordmark beside the page.

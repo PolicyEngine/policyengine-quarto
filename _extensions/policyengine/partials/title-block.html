@@ -32,8 +32,8 @@
   <div class="policyengine-affiliations">
     $for(by-affiliation)$<span class="affiliation">$it.name$</span>$sep$<span aria-hidden="true"> · </span>$endfor$
   </div>
-  $elseif(wordmark)$
-  $-- The wordmark already names the theme affiliation.
+  $elseif(policyengine-wordmark-shows-affiliation)$
+  $-- filters/wordmark-affiliation.lua: the wordmark names the affiliation.
   $elseif(policyengine-theme.affiliation)$
   <div class="policyengine-affiliations">
     <span class="affiliation">$policyengine-theme.affiliation$</span>

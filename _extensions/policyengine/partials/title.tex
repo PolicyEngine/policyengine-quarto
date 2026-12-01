@@ -25,8 +25,8 @@
     $if(by-affiliation)$
     {\sffamily\small\color{policyenginemuted}
       $for(by-affiliation)$$it.name$$sep$\enspace\textperiodcentered\enspace{}$endfor$\par}
-    $elseif(wordmark)$
-    $-- The wordmark already names the theme affiliation.
+    $elseif(policyengine-wordmark-shows-affiliation)$
+    $-- filters/wordmark-affiliation.lua: the wordmark names the affiliation.
     $elseif(policyengine-theme.affiliation)$
     {\sffamily\small\color{policyenginemuted} $policyengine-theme.affiliation$\par}
     $endif$

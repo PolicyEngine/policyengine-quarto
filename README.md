@@ -15,8 +15,9 @@ Metadata:
 - `wordmark`: the PolicyEngine wordmark heads the PDF and HTML title blocks;
   defaults to `true`. Set `wordmark: false` to omit it from a document, or set
   it under one format to omit it there only. When no author lists an
-  affiliation, the title block falls back to a "PolicyEngine" byline; the
-  wordmark replaces that fallback. Author affiliations always print.
+  affiliation, the title block falls back to the theme's affiliation
+  ("PolicyEngine"); the wordmark replaces that byline only when the two name
+  the same organisation. Author affiliations always print.
 - `kicker`: short register line above the title; defaults to `WORKING PAPER`.
 - `revision`: revision number shown with the ISO document date.
 - `status`: Markdown body for the status banner; the format supplies its label.
@@ -30,6 +31,10 @@ Rendering copies `policyengine-wordmark-assets/` beside the document for both
 formats and `fonts/` for PDF. Projects with an output directory also copy the
 linked SVG into the corresponding asset directory beside each HTML page. Add
 these generated directories to `.gitignore`.
+
+The PDF title block passes an `alt` key to `\includegraphics`, which graphicx
+has accepted since the LaTeX release of November 2021; TeX Live 2022 and later
+include it.
 
 ## Development
 
