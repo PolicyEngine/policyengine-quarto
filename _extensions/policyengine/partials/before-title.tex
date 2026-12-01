@@ -5,10 +5,53 @@
 \usepackage{titlesec}
 \usepackage{etoolbox}
 \usepackage{xurl}
-$if(wordmark)$
-% The title block needs graphicx even in documents with no body figures.
+$if(policyengine-wordmark-show)$
+% Quarto's template loads graphicx only while its `graphics` variable is set.
 \usepackage{graphicx}
-\usepackage{accsupp}
+% \policyenginewordmark{<alt text>}{<file>} sets the title-block wordmark.
+% In an untagged XeLaTeX PDF it wraps the image in a /Span whose ActualText
+% names the wordmark for text extraction. Poppler substitutes ActualText only
+% for glyphs inside the span, so the span also holds a zero-width space glyph
+% from the current font. `pdf:code` writes the operators in place;
+% `pdf:content` would put each in its own q/cm/Q and detach the span from the
+% image. A tagged PDF carries the name in the figure's /Alt instead, so the
+% span is left out there.
+\ExplSyntaxOn
+\prg_new_conditional:Npnn \__policyengine_wordmark_if_actualtext: { TF }
+  {
+    \sys_if_engine_xetex:TF
+      {
+        \cs_if_exist:NTF \pdfstringdef
+          {
+            \cs_if_exist:NTF \tag_if_active:TF
+              { \tag_if_active:TF { \prg_return_false: } { \prg_return_true: } }
+              { \prg_return_true: }
+          }
+          { \prg_return_false: }
+      }
+      { \prg_return_false: }
+  }
+\NewDocumentCommand \policyenginewordmark { m m }
+  {
+    \mode_leave_vertical:
+    \__policyengine_wordmark_if_actualtext:TF
+      {
+        \pdfstringdef \l__policyengine_wordmark_alt_tl {#1}
+        \use:e
+          {
+            \special
+              {
+                pdf:code ~ /Span ~ << /ActualText ~
+                ( \l__policyengine_wordmark_alt_tl ) >> ~ BDC
+              }
+          }
+        \hbox_overlap_right:n { \char 32 \scan_stop: }
+        \includegraphics [ height = 0.3in , alt = {#1} ] {#2}
+        \special { pdf:code ~ EMC }
+      }
+      { \includegraphics [ height = 0.3in , alt = {#1} ] {#2} }
+  }
+\ExplSyntaxOff
 $endif$
 
 \setmainfont[

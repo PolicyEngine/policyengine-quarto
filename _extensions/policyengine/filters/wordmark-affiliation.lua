@@ -1,9 +1,21 @@
--- The title block prints the theme's fallback affiliation when no author
--- lists one. With the wordmark shown, that byline repeats the wordmark only
--- when the two name the same organisation. Pandoc templates cannot compare
--- strings, so this filter sets policyengine-wordmark-shows-affiliation for
--- the partials when the affiliation equals the wordmark's text alternative.
+-- Derives the title block's wordmark variables. Pandoc templates cannot
+-- compare strings or read a value's type, so the partials test these instead:
+--   policyengine-wordmark-show: `wordmark` is on and the theme names this
+--     format's asset. A theme map without the asset keys (such as one copied
+--     from version 1.0.0) renders without the wordmark instead of failing.
+--   policyengine-wordmark-alt-text: wordmark-alt as plain text, for the HTML
+--     alt attribute and the PDF's ActualText.
+--   policyengine-wordmark-shows-affiliation: the theme's fallback affiliation
+--     is plain text equal to wordmark-alt, so the wordmark already names it
+--     and the partials skip that byline. A linked or formatted affiliation
+--     keeps its byline.
 local stringify = pandoc.utils.stringify
+
+local derived = {
+  "policyengine-wordmark-show",
+  "policyengine-wordmark-alt-text",
+  "policyengine-wordmark-shows-affiliation",
+}
 
 local function text(value)
   if value == nil then
@@ -12,19 +24,51 @@ local function text(value)
   return stringify(value)
 end
 
+-- YAML 1.2 reads `no` and `off` as strings; treat them as false.
+local off = { ["false"] = true, ["no"] = true, ["off"] = true, ["0"] = true }
+
+local function enabled(value)
+  if value == nil or value == false then
+    return false
+  end
+  if value == true then
+    return true
+  end
+  local s = text(value):lower()
+  return s ~= "" and not off[s]
+end
+
+local function plain(value)
+  if type(value) == "string" then
+    return true
+  end
+  if type(value) ~= "table" then
+    return false
+  end
+  for _, inline in ipairs(value) do
+    if inline.t ~= "Str" and inline.t ~= "Space" then
+      return false
+    end
+  end
+  return true
+end
+
 function Meta(meta)
-  local wordmark = meta.wordmark
-  if wordmark == nil or wordmark == false or text(wordmark) == "" then
-    return nil
+  -- Only this filter sets these; a document's own values are dropped.
+  for _, key in ipairs(derived) do
+    meta[key] = nil
   end
   local theme = meta["policyengine-theme"]
-  if theme == nil then
-    return nil
+  local asset = FORMAT:match("latex") and "wordmark-pdf" or "wordmark-svg"
+  if enabled(meta.wordmark) and type(theme) == "table"
+      and text(theme[asset]) ~= "" then
+    local alt = text(theme["wordmark-alt"])
+    meta["policyengine-wordmark-show"] = true
+    meta["policyengine-wordmark-alt-text"] = alt
+    local affiliation = theme.affiliation
+    if alt ~= "" and plain(affiliation) and text(affiliation) == alt then
+      meta["policyengine-wordmark-shows-affiliation"] = true
+    end
   end
-  local affiliation = text(theme.affiliation)
-  if affiliation ~= "" and affiliation == text(theme["wordmark-alt"]) then
-    meta["policyengine-wordmark-shows-affiliation"] = true
-    return meta
-  end
-  return nil
+  return meta
 end
