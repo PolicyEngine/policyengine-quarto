@@ -16,8 +16,10 @@ Metadata:
   defaults to `true`. Set `wordmark: false` to omit it from a document, or set
   it under one format to omit it there only. When no author lists an
   affiliation, the title block falls back to the theme's affiliation
-  ("PolicyEngine"); the wordmark replaces that byline only when the two name
-  the same organisation. Author affiliations always print.
+  (`policyengine-theme.affiliation`, "PolicyEngine"). The wordmark replaces
+  that byline only when the affiliation equals the wordmark's text alternative
+  (`policyengine-theme.wordmark-alt`), so a theme with another affiliation
+  keeps its byline. Author affiliations always print.
 - `kicker`: short register line above the title; defaults to `WORKING PAPER`.
 - `revision`: revision number shown with the ISO document date.
 - `status`: Markdown body for the status banner; the format supplies its label.

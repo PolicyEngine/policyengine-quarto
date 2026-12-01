@@ -164,9 +164,9 @@ if render author-affiliation; then
 fi
 
 # A theme whose fallback affiliation differs from the wordmark's text keeps
-# that byline beside the wordmark. Document metadata replaces the whole
-# policyengine-theme map, so the case copies the shipped map and changes
-# only the affiliation.
+# that byline beside the wordmark. Quarto 1.9 replaces the theme map from
+# metadata-files with a document's own map (1.11 merges them), so the case
+# copies the whole shipped map and changes only the affiliation.
 {
   printf -- '---\ntitle: "Theme affiliation"\nauthor: Ada Example\n'
   sed 's/^  affiliation: PolicyEngine$/  affiliation: Example Institute/' \
