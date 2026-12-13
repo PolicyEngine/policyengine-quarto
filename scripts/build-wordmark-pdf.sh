@@ -2,8 +2,9 @@
 # Rebuild the vector PDF wordmark that xelatex includes in the PDF title block.
 # The PDF is committed so rendering a paper needs no SVG conversion step; run
 # this script whenever the SVG changes, then commit both files.
-# scripts/check.sh fails if more than 0.1% of the pixels in a 96 dpi
-# rendering of this PDF differ from a fresh conversion of the SVG.
+# scripts/check.sh fails unless fewer than 0.1% of the pixels in a 96 dpi
+# rendering of this PDF differ from a fresh conversion of the SVG by more than
+# 2% in any colour channel.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

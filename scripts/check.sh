@@ -62,9 +62,9 @@ done
 # ImageMagick 7.1.2. A fresh conversion with the same librsvg matches to the
 # pixel. Recolouring one letter (#2C7A7B to #319795) changes about 0.7% of
 # the 206,172 pixels, the bands' fill-opacity 0.3 to 0.4 about 8%, and the
-# whole wordmark about 25%, so the bar is 0.1%; the control below shows the
-# one-letter case fails on the installed ImageMagick. Each step fails closed:
-# these run under `if`, where `set -e` is off.
+# whole wordmark about 25%, so the check passes only below 0.1%; the control
+# below shows the one-letter case fails on the installed ImageMagick. Each
+# step fails closed: these run under `if`, where `set -e` is off.
 if command -v magick >/dev/null; then im=(magick); else im=(convert); fi
 differing_pixels() {
   "${im[@]}" "$1" "$2" -compose difference -composite -separate \
