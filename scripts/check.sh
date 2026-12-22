@@ -39,26 +39,32 @@ pdf_line_is() {
   [[ "$line" == "$3" ]]
 }
 pdf_producer_is_luatex() { pdfinfo "$1" | grep '^Producer:.*LuaTeX' >/dev/null; }
-# Every fontspec Path in a .tex names the `fonts/` copy beside the document.
-tex_font_paths_name_copy() {
-  local paths result=0
-  paths="$(grep -oE 'Path=\{[^}]*\}' "$1")" || return 1
-  grep -vxE 'Path=\{fonts/(inter|jetbrains-mono)/\}' <<<"$paths" >/dev/null || result=$?
-  if [[ "$result" != 1 ]]; then
-    printf '# %s font paths: %s\n' "${1##*/}" "$(tr '\n' ' ' <<<"$paths")"
+# fontspec_uses_fonts_copy LOG: the Inter and JetBrains Mono files that
+# fontspec set up, by the paths it logs for TeX to open, are exactly the
+# vendored ones, each in the `fonts/` copy beside the document. The math font
+# that Quarto's template sets up is left out.
+fontspec_uses_fonts_copy() {
+  local vendored logged
+  vendored="$(cd "$root/_extensions/policyengine" && find fonts -name '*.ttf' | sort)" || return 1
+  logged="$(grep -oE '"\[([^]]*/)?(Inter|JetBrainsMono)-[^]]*\]' "$1" | tr -d '"[]' | sort -u)" || return 1
+  if [[ -z "$vendored" || "$logged" != "$vendored" ]]; then
+    printf '# %s font files: %s\n' "${1##*/}" "$(tr '\n' ' ' <<<"$logged")"
     return 1
   fi
 }
-# pdf_fonts FILE lists the fonts a PDF embeds, without subset prefixes.
-pdf_fonts() { pdffonts "$1" | awk 'NR > 2 { print $1 }' | sed -E 's/^[A-Z]{6}\+//'; }
-pdf_embeds() { pdf_fonts "$1" | grep -Fx -- "$2" >/dev/null; }
-# Every font the PDF embeds is a vendored Inter or JetBrains Mono face.
+# pdf_fonts FILE lists each font a PDF uses, without its subset prefix, and
+# whether the PDF embeds it: "Inter-Regular yes".
+pdf_fonts() {
+  pdffonts "$1" | awk 'NR > 2 { print $1, $(NF - 4) }' | sed -E 's/^[A-Z]{6}\+//'
+}
+pdf_embeds() { pdf_fonts "$1" | grep -Fx -- "$2 yes" >/dev/null; }
+# Every font the PDF uses is an embedded Inter or JetBrains Mono face.
 pdf_embeds_only_vendored_fonts() {
   local fonts result=0
   fonts="$(pdf_fonts "$1")" || return 1
-  grep -vE '^(Inter|JetBrainsMono)-' <<<"$fonts" >/dev/null || result=$?
+  grep -vE '^(Inter|JetBrainsMono)-[A-Za-z]+ yes$' <<<"$fonts" >/dev/null || result=$?
   if [[ -z "$fonts" || "$result" != 1 ]]; then
-    printf '# %s embeds: %s\n' "${1##*/}" "$(tr '\n' ' ' <<<"$fonts")"
+    printf '# %s uses (font, embedded): %s\n' "${1##*/}" "$(tr '\n' ',' <<<"$fonts")"
     return 1
   fi
 }
@@ -157,7 +163,9 @@ printf 'project:\n  type: default\n' >"$project/_quarto.yml"
 render() {
   local log="$work/$1.log"
   local stem="${2:-paper}"
-  if (cd "$project" && quarto render "$1/$stem.qmd" -M keep-tex:true) >"$log" 2>&1; then
+  # Keep TeX's log, and keep each font path in it on one line.
+  if (cd "$project" && max_print_line=10000 quarto render "$1/$stem.qmd" \
+    -M keep-tex:true -M latex-clean:false) >"$log" 2>&1; then
     ok "$1 renders"
   else
     not_ok "$1 renders"
@@ -173,19 +181,39 @@ theme_affiliation_tex='\color{policyenginemuted} PolicyEngine\par}'
 affiliation_html='<span class="affiliation">PolicyEngine</span>'
 kicker='Σ WORKING PAPER'
 
-# pdf_font_checks NAME DIR: both PDF formats name the vendored fonts by the
-# `fonts/` copy that format-resources places beside the document, never by an
-# extension directory, and the PDF embeds those fonts and no others.
+# pdf_font_checks NAME DIR: format-resources places a copy of the vendored
+# fonts beside the document, fontspec takes every face from that copy rather
+# than from an extension directory, and the PDF embeds those fonts and no
+# others.
 pdf_font_checks() {
   local d="$2"
-  check "$1 PDF names fonts/inter/ as Inter's path" has "$d/paper.tex" 'Path={fonts/inter/}'
-  check "$1 PDF names fonts/jetbrains-mono/ as JetBrains Mono's path" has "$d/paper.tex" 'Path={fonts/jetbrains-mono/}'
-  check "$1 PDF names no other font path" tex_font_paths_name_copy "$d/paper.tex"
-  check "$1 fonts/ copy sits beside the document" test -s "$d/fonts/inter/Inter-Regular.ttf"
+  check "$1 fonts/ copy matches the vendored fonts" diff -r "$root/_extensions/policyengine/fonts" "$d/fonts"
+  check "$1 PDF takes every font from the fonts/ copy" fontspec_uses_fonts_copy "$d/paper.log"
   check "$1 PDF embeds Inter" pdf_embeds "$d/paper.pdf" Inter-Regular
   check "$1 PDF embeds JetBrains Mono" pdf_embeds "$d/paper.pdf" JetBrainsMono-Regular
   check "$1 PDF embeds only the vendored fonts" pdf_embeds_only_vendored_fonts "$d/paper.pdf"
 }
+
+# Control: a PDF that names both fonts without embedding them. Poppler
+# rebuilds the cross-reference table it lacks, with a warning.
+cat >"$work/unembedded.pdf" <<'EOF'
+%PDF-1.4
+1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj
+2 0 obj <</Type /Pages /Kids [3 0 R] /Count 1>> endobj
+3 0 obj <</Type /Page /Parent 2 0 R /MediaBox [0 0 9 9]
+/Resources <</Font <</A 4 0 R /B 5 0 R>>>>>> endobj
+4 0 obj <</Type /Font /Subtype /Type1 /BaseFont /Inter-Regular>> endobj
+5 0 obj <</Type /Font /Subtype /Type1 /BaseFont /JetBrainsMono-Regular>> endobj
+trailer <</Root 1 0 R>>
+EOF
+embedding_checks_reject_unembedded_fonts() {
+  local pdf="$work/unembedded.pdf" fonts
+  fonts="$(pdf_fonts "$pdf" 2>/dev/null)" || return 1
+  [[ "$fonts" == $'Inter-Regular no\nJetBrainsMono-Regular no' ]] || return 1
+  ! pdf_embeds "$pdf" Inter-Regular 2>/dev/null &&
+    ! pdf_embeds_only_vendored_fonts "$pdf" >/dev/null 2>&1
+}
+check "the embedding checks fail when the fonts are not embedded" embedding_checks_reject_unembedded_fonts
 
 # The shipped example: wordmark by default, author affiliation kept.
 mkdir -p "$project/example"
