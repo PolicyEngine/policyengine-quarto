@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Validate the wordmark assets, then render test documents in both paper
-# formats with and without the wordmark, and in the base HTML format with it,
-# and check each title block. Needs Quarto, XeLaTeX, LuaLaTeX, xmllint,
-# rsvg-convert, Poppler and ImageMagick 6 or 7.
+# formats with and without the wordmark, and in the base PDF and HTML formats
+# with it, and check each title block and where the PDFs' fonts come from.
+# Needs Quarto, XeLaTeX, LuaLaTeX, xmllint, rsvg-convert, Poppler and
+# ImageMagick 6 or 7.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -38,6 +39,19 @@ pdf_line_is() {
   [[ "$line" == "$3" ]]
 }
 pdf_producer_is_luatex() { pdfinfo "$1" | grep '^Producer:.*LuaTeX' >/dev/null; }
+# pdf_fonts FILE lists the fonts a PDF embeds, without subset prefixes.
+pdf_fonts() { pdffonts "$1" | awk 'NR > 2 { print $1 }' | sed -E 's/^[A-Z]{6}\+//'; }
+pdf_embeds() { pdf_fonts "$1" | grep -Fx -- "$2" >/dev/null; }
+# Every font the PDF embeds is a vendored Inter or JetBrains Mono face.
+pdf_embeds_only_vendored_fonts() {
+  local fonts result=0
+  fonts="$(pdf_fonts "$1")" || return 1
+  grep -vE '^(Inter|JetBrainsMono)-' <<<"$fonts" >/dev/null || result=$?
+  if [[ -z "$fonts" || "$result" != 1 ]]; then
+    printf '# %s embeds: %s\n' "${1##*/}" "$(tr '\n' ' ' <<<"$fonts")"
+    return 1
+  fi
+}
 html_wordmark_heads_block() {
   awk '/class="policyengine-wordmark"/ && !w { w = NR }
        /class="policyengine-kicker"/ && !k { k = NR }
@@ -149,6 +163,20 @@ theme_affiliation_tex='\color{policyenginemuted} PolicyEngine\par}'
 affiliation_html='<span class="affiliation">PolicyEngine</span>'
 kicker='Σ WORKING PAPER'
 
+# pdf_font_checks NAME DIR: both PDF formats name the vendored fonts by the
+# `fonts/` copy that format-resources places beside the document, never by an
+# extension directory, and the PDF embeds those fonts and no others.
+pdf_font_checks() {
+  local d="$2"
+  check "$1 PDF names fonts/inter/ as Inter's path" has "$d/paper.tex" 'Path={fonts/inter/}'
+  check "$1 PDF names fonts/jetbrains-mono/ as JetBrains Mono's path" has "$d/paper.tex" 'Path={fonts/jetbrains-mono/}'
+  check "$1 PDF never names the extension's font directory" lacks "$d/paper.tex" 'extensions/policyengine/fonts'
+  check "$1 fonts/ copy sits beside the document" test -s "$d/fonts/inter/Inter-Regular.ttf"
+  check "$1 PDF embeds Inter" pdf_embeds "$d/paper.pdf" Inter-Regular
+  check "$1 PDF embeds JetBrains Mono" pdf_embeds "$d/paper.pdf" JetBrainsMono-Regular
+  check "$1 PDF embeds only the vendored fonts" pdf_embeds_only_vendored_fonts "$d/paper.pdf"
+}
+
 # The shipped example: wordmark by default, author affiliation kept.
 mkdir -p "$project/example"
 cp "$root/example/paper.qmd" "$project/example/"
@@ -159,6 +187,7 @@ if render example; then
   check "example HTML includes the wordmark" has "$d/paper.html" "$wordmark_html"
   check "example HTML wordmark file sits beside the page" test -s "$d/$wordmark_svg"
   check "example HTML keeps the author affiliation" has "$d/paper.html" "$affiliation_html"
+  pdf_font_checks example "$d"
 fi
 
 case_document() {
@@ -450,9 +479,24 @@ if render embedded; then
   check "embedded HTML does not link the wordmark file" lacks "$d/paper.html" "src=\"$wordmark_svg\""
 fi
 
-# The base extension's HTML format shares the partials. Its PDF format is not
-# rendered here: it already failed before the wordmark, because Quarto
-# resolves its policyengine-font-dir to an extension path that pandoc escapes.
+# The base extension's formats share the partials. Its PDF format must find
+# the fonts in the `fonts/` copy beside the document, as the paper format does.
+case_document base-pdf <<'EOF'
+---
+title: "Base PDF"
+author: Ada Example
+format:
+  policyengine-pdf: default
+---
+Body.
+EOF
+if render base-pdf; then
+  d="$project/base-pdf"
+  check "base-pdf includes the wordmark" has "$d/paper.tex" "$wordmark_tex"
+  check "base-pdf omits the theme byline" lacks "$d/paper.tex" "$theme_affiliation_tex"
+  pdf_font_checks base-pdf "$d"
+fi
+
 case_document base-html <<'EOF'
 ---
 title: "Base HTML"
