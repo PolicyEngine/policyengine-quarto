@@ -1,6 +1,12 @@
 % PolicyEngine's vendored fonts are addressed by filename so no system font or
 % network lookup can affect the result. Font families follow
 % policyengine-ui-kit/src/theme/tokens.css:296-297.
+% Both PDF formats list the fonts directory in format-resources, which Quarto
+% copies beside the document under its basename, so each Path below names that
+% `fonts/` copy. The paths are literal, not metadata: Quarto rewrites a
+% metadata value that names a path inside the extension's own directory as a
+% path from the document to it (`../_extensions/policyengine/fonts`), and
+% pandoc writes that underscore as `\_`, which LaTeX cannot read as a path.
 \usepackage{fontspec}
 \usepackage{titlesec}
 \usepackage{etoolbox}
@@ -57,7 +63,7 @@ $if(policyengine-wordmark-show)$
 $endif$
 
 \setmainfont[
-  Path={$policyengine-font-dir$/inter/},
+  Path={fonts/inter/},
   UprightFont={Inter-Regular.ttf},
   ItalicFont={Inter-Italic.ttf},
   BoldFont={Inter-Bold.ttf},
@@ -66,7 +72,7 @@ $endif$
 ]{Inter}
 
 \setsansfont[
-  Path={$policyengine-font-dir$/inter/},
+  Path={fonts/inter/},
   UprightFont={Inter-Regular.ttf},
   ItalicFont={Inter-Italic.ttf},
   BoldFont={Inter-Bold.ttf},
@@ -75,7 +81,7 @@ $endif$
 ]{Inter}
 
 \setmonofont[
-  Path={$policyengine-font-dir$/jetbrains-mono/},
+  Path={fonts/jetbrains-mono/},
   UprightFont={JetBrainsMono-Regular.ttf},
   ItalicFont={JetBrainsMono-Italic.ttf},
   BoldFont={JetBrainsMono-Bold.ttf},
@@ -85,14 +91,14 @@ $endif$
 ]{JetBrains Mono}
 
 \newfontfamily\policyenginesemibold[
-  Path={$policyengine-font-dir$/inter/},
+  Path={fonts/inter/},
   UprightFont={Inter-SemiBold.ttf},
   ItalicFont={Inter-SemiBoldItalic.ttf},
   RawFeature={-calt}
 ]{Inter SemiBold}
 
 \newfontfamily\policyenginemono[
-  Path={$policyengine-font-dir$/jetbrains-mono/},
+  Path={fonts/jetbrains-mono/},
   UprightFont={JetBrainsMono-Regular.ttf},
   ItalicFont={JetBrainsMono-Italic.ttf},
   BoldFont={JetBrainsMono-Bold.ttf},

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Validate the wordmark assets, then render test documents in both paper
-# formats with and without the wordmark, and in the base HTML format with it,
-# and check each title block. Needs Quarto, XeLaTeX, LuaLaTeX, xmllint,
-# rsvg-convert, Poppler and ImageMagick 6 or 7.
+# formats with and without the wordmark, and in the base PDF and HTML formats
+# with it, and check each title block and where the PDFs' fonts come from.
+# Needs Quarto, XeLaTeX, LuaLaTeX, xmllint, rsvg-convert, Poppler and
+# ImageMagick 6 or 7.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -38,6 +39,45 @@ pdf_line_is() {
   [[ "$line" == "$3" ]]
 }
 pdf_producer_is_luatex() { pdfinfo "$1" | grep '^Producer:.*LuaTeX' >/dev/null; }
+# The vendored font files, by their path in `fonts/`.
+vendored_fonts() { (cd "$root/_extensions/policyengine" && find fonts -name '*.ttf'); }
+# fontspec_uses_fonts_copy LOG: the fonts that fontspec set up, as it logs them
+# for TeX to open, are exactly the vendored files, each in the `fonts/` copy
+# beside the document. Fontspec writes a file as `[path]` and a font found by
+# name without brackets, so a named font fails too. The math font that
+# Quarto's template sets up is left out.
+fontspec_uses_fonts_copy() {
+  local vendored logged
+  vendored="$(vendored_fonts | sed 's/.*/[&]/' | sort)" || return 1
+  logged="$(grep -oE '>(s\*\[[^]]*\])?"[^"]+"' "$1" |
+    sed -E 's/^[^"]*"//; s#/[A-Z]+:.*$##; s/"$//' | sort -u |
+    grep -vFx '[latinmodern-math.otf]')" || return 1
+  if [[ -z "$vendored" || "$logged" != "$vendored" ]]; then
+    printf '# %s fonts: %s\n' "${1##*/}" "$(tr '\n' ' ' <<<"$logged")"
+    return 1
+  fi
+}
+# pdf_fonts FILE lists each font a PDF uses, without its subset prefix, and
+# whether the PDF embeds it: "Inter-Regular yes". Any error Poppler reports
+# joins the list, because pdffonts can exit 0 on a font file it cannot read.
+pdf_fonts() {
+  pdffonts "$1" 2>&1 | awk '
+    / Error/ { print; next }
+    /^Syntax Warning/ { next }
+    table { print $1, $(NF - 4) }
+    /^---/ { table = 1 }' | sed -E 's/^[A-Z]{6}\+//'
+}
+# These two take a list that pdf_fonts printed.
+fonts_embed() { grep -Fx -- "$2 yes" <<<"$1" >/dev/null; }
+fonts_embed_only_vendored() {
+  local vendored result=0
+  vendored="$(vendored_fonts | sed -E 's#.*/(.*)\.ttf$#\1 yes#')" || return 1
+  grep -vFx -- "$vendored" <<<"$1" >/dev/null || result=$?
+  if [[ -z "$vendored" || -z "$1" || "$result" != 1 ]]; then
+    printf '# fonts, and whether embedded: %s\n' "$(tr '\n' ',' <<<"$1")"
+    return 1
+  fi
+}
 html_wordmark_heads_block() {
   awk '/class="policyengine-wordmark"/ && !w { w = NR }
        /class="policyengine-kicker"/ && !k { k = NR }
@@ -133,7 +173,9 @@ printf 'project:\n  type: default\n' >"$project/_quarto.yml"
 render() {
   local log="$work/$1.log"
   local stem="${2:-paper}"
-  if (cd "$project" && quarto render "$1/$stem.qmd" -M keep-tex:true) >"$log" 2>&1; then
+  # Keep TeX's log, and keep each font path in it on one line.
+  if (cd "$project" && max_print_line=10000 quarto render "$1/$stem.qmd" \
+    -M keep-tex:true -M latex-clean:false) >"$log" 2>&1; then
     ok "$1 renders"
   else
     not_ok "$1 renders"
@@ -149,6 +191,40 @@ theme_affiliation_tex='\color{policyenginemuted} PolicyEngine\par}'
 affiliation_html='<span class="affiliation">PolicyEngine</span>'
 kicker='Σ WORKING PAPER'
 
+# pdf_font_checks NAME DIR: format-resources places a copy of the vendored
+# fonts beside the document, fontspec takes every face from that copy rather
+# than from an extension directory, and the PDF embeds those fonts and no
+# others.
+pdf_font_checks() {
+  local d="$2" fonts
+  fonts="$(pdf_fonts "$d/paper.pdf")" || fonts=""
+  check "$1 fonts/ copy matches the vendored fonts" diff -r "$root/_extensions/policyengine/fonts" "$d/fonts"
+  check "$1 PDF takes every font from the fonts/ copy" fontspec_uses_fonts_copy "$d/paper.log"
+  check "$1 PDF embeds Inter" fonts_embed "$fonts" Inter-Regular
+  check "$1 PDF embeds JetBrains Mono" fonts_embed "$fonts" JetBrainsMono-Regular
+  check "$1 PDF embeds only the vendored fonts" fonts_embed_only_vendored "$fonts"
+}
+
+# Control: a PDF that names both fonts without embedding them. Poppler
+# rebuilds the cross-reference table it lacks, with a warning.
+cat >"$work/unembedded.pdf" <<'EOF'
+%PDF-1.4
+1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj
+2 0 obj <</Type /Pages /Kids [3 0 R] /Count 1>> endobj
+3 0 obj <</Type /Page /Parent 2 0 R /MediaBox [0 0 9 9]
+/Resources <</Font <</A 4 0 R /B 5 0 R>>>>>> endobj
+4 0 obj <</Type /Font /Subtype /Type1 /BaseFont /Inter-Regular>> endobj
+5 0 obj <</Type /Font /Subtype /Type1 /BaseFont /JetBrainsMono-Regular>> endobj
+trailer <</Root 1 0 R>>
+EOF
+embedding_checks_reject_unembedded_fonts() {
+  local fonts
+  fonts="$(pdf_fonts "$work/unembedded.pdf")" || return 1
+  [[ "$fonts" == $'Inter-Regular no\nJetBrainsMono-Regular no' ]] || return 1
+  ! fonts_embed "$fonts" Inter-Regular && ! fonts_embed_only_vendored "$fonts" >/dev/null
+}
+check "the embedding checks fail when the fonts are not embedded" embedding_checks_reject_unembedded_fonts
+
 # The shipped example: wordmark by default, author affiliation kept.
 mkdir -p "$project/example"
 cp "$root/example/paper.qmd" "$project/example/"
@@ -159,6 +235,7 @@ if render example; then
   check "example HTML includes the wordmark" has "$d/paper.html" "$wordmark_html"
   check "example HTML wordmark file sits beside the page" test -s "$d/$wordmark_svg"
   check "example HTML keeps the author affiliation" has "$d/paper.html" "$affiliation_html"
+  pdf_font_checks example "$d"
 fi
 
 case_document() {
@@ -450,9 +527,24 @@ if render embedded; then
   check "embedded HTML does not link the wordmark file" lacks "$d/paper.html" "src=\"$wordmark_svg\""
 fi
 
-# The base extension's HTML format shares the partials. Its PDF format is not
-# rendered here: it already failed before the wordmark, because Quarto
-# resolves its policyengine-font-dir to an extension path that pandoc escapes.
+# The base extension's formats share the partials. Its PDF format must find
+# the fonts in the `fonts/` copy beside the document, as the paper format does.
+case_document base-pdf <<'EOF'
+---
+title: "Base PDF"
+author: Ada Example
+format:
+  policyengine-pdf: default
+---
+Body.
+EOF
+if render base-pdf; then
+  d="$project/base-pdf"
+  check "base-pdf includes the wordmark" has "$d/paper.tex" "$wordmark_tex"
+  check "base-pdf omits the theme byline" lacks "$d/paper.tex" "$theme_affiliation_tex"
+  pdf_font_checks base-pdf "$d"
+fi
+
 case_document base-html <<'EOF'
 ---
 title: "Base HTML"
