@@ -39,6 +39,16 @@ pdf_line_is() {
   [[ "$line" == "$3" ]]
 }
 pdf_producer_is_luatex() { pdfinfo "$1" | grep '^Producer:.*LuaTeX' >/dev/null; }
+# Every fontspec Path in a .tex names the `fonts/` copy beside the document.
+tex_font_paths_name_copy() {
+  local paths result=0
+  paths="$(grep -oE 'Path=\{[^}]*\}' "$1")" || return 1
+  grep -vxE 'Path=\{fonts/(inter|jetbrains-mono)/\}' <<<"$paths" >/dev/null || result=$?
+  if [[ "$result" != 1 ]]; then
+    printf '# %s font paths: %s\n' "${1##*/}" "$(tr '\n' ' ' <<<"$paths")"
+    return 1
+  fi
+}
 # pdf_fonts FILE lists the fonts a PDF embeds, without subset prefixes.
 pdf_fonts() { pdffonts "$1" | awk 'NR > 2 { print $1 }' | sed -E 's/^[A-Z]{6}\+//'; }
 pdf_embeds() { pdf_fonts "$1" | grep -Fx -- "$2" >/dev/null; }
@@ -170,7 +180,7 @@ pdf_font_checks() {
   local d="$2"
   check "$1 PDF names fonts/inter/ as Inter's path" has "$d/paper.tex" 'Path={fonts/inter/}'
   check "$1 PDF names fonts/jetbrains-mono/ as JetBrains Mono's path" has "$d/paper.tex" 'Path={fonts/jetbrains-mono/}'
-  check "$1 PDF never names the extension's font directory" lacks "$d/paper.tex" 'extensions/policyengine/fonts'
+  check "$1 PDF names no other font path" tex_font_paths_name_copy "$d/paper.tex"
   check "$1 fonts/ copy sits beside the document" test -s "$d/fonts/inter/Inter-Regular.ttf"
   check "$1 PDF embeds Inter" pdf_embeds "$d/paper.pdf" Inter-Regular
   check "$1 PDF embeds JetBrains Mono" pdf_embeds "$d/paper.pdf" JetBrainsMono-Regular
