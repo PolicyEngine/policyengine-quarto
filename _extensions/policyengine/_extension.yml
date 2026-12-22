@@ -1,13 +1,17 @@
 title: PolicyEngine paper
 author: PolicyEngine
-version: 1.0.0
+version: 1.1.0
 quarto-required: ">=1.7.0"
 contributes:
   formats:
     common:
       number-sections: true
+      # The title block shows the theme wordmark; `wordmark: false` omits it.
+      wordmark: true
       metadata-files:
         - theme-policyengine.yml
+      filters:
+        - filters/wordmark-affiliation.lua
     pdf:
       pdf-engine: xelatex
       latex-auto-install: false
@@ -15,6 +19,7 @@ contributes:
         - margin=1.1in
       format-resources:
         - fonts
+        - assets/policyengine-wordmark-assets
       colorlinks: true
       # Source: policyengine-ui-kit/src/theme/tokens.css:51 (--border).
       code-block-border-left: "#E2E8F0"
@@ -32,5 +37,7 @@ contributes:
         - default
         - policyengine.scss
       css: fonts.css
+      format-resources:
+        - assets/policyengine-wordmark-assets
       template-partials:
         - partials/title-block.html
