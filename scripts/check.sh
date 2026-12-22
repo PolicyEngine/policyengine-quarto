@@ -39,32 +39,42 @@ pdf_line_is() {
   [[ "$line" == "$3" ]]
 }
 pdf_producer_is_luatex() { pdfinfo "$1" | grep '^Producer:.*LuaTeX' >/dev/null; }
-# fontspec_uses_fonts_copy LOG: the Inter and JetBrains Mono files that
-# fontspec set up, by the paths it logs for TeX to open, are exactly the
-# vendored ones, each in the `fonts/` copy beside the document. The math font
-# that Quarto's template sets up is left out.
+# The vendored font files, by their path in `fonts/`.
+vendored_fonts() { (cd "$root/_extensions/policyengine" && find fonts -name '*.ttf'); }
+# fontspec_uses_fonts_copy LOG: the fonts that fontspec set up, as it logs them
+# for TeX to open, are exactly the vendored files, each in the `fonts/` copy
+# beside the document. Fontspec writes a file as `[path]` and a font found by
+# name without brackets, so a named font fails too. The math font that
+# Quarto's template sets up is left out.
 fontspec_uses_fonts_copy() {
   local vendored logged
-  vendored="$(cd "$root/_extensions/policyengine" && find fonts -name '*.ttf' | sort)" || return 1
-  logged="$(grep -oE '"\[([^]]*/)?(Inter|JetBrainsMono)-[^]]*\]' "$1" | tr -d '"[]' | sort -u)" || return 1
+  vendored="$(vendored_fonts | sed 's/.*/[&]/' | sort)" || return 1
+  logged="$(grep -oE '>(s\*\[[^]]*\])?"[^"]+"' "$1" |
+    sed -E 's/^[^"]*"//; s#/[A-Z]+:.*$##; s/"$//' | sort -u |
+    grep -vFx '[latinmodern-math.otf]')" || return 1
   if [[ -z "$vendored" || "$logged" != "$vendored" ]]; then
-    printf '# %s font files: %s\n' "${1##*/}" "$(tr '\n' ' ' <<<"$logged")"
+    printf '# %s fonts: %s\n' "${1##*/}" "$(tr '\n' ' ' <<<"$logged")"
     return 1
   fi
 }
 # pdf_fonts FILE lists each font a PDF uses, without its subset prefix, and
-# whether the PDF embeds it: "Inter-Regular yes".
+# whether the PDF embeds it: "Inter-Regular yes". Any error Poppler reports
+# joins the list, because pdffonts can exit 0 on a font file it cannot read.
 pdf_fonts() {
-  pdffonts "$1" | awk 'NR > 2 { print $1, $(NF - 4) }' | sed -E 's/^[A-Z]{6}\+//'
+  pdffonts "$1" 2>&1 | awk '
+    / Error/ { print; next }
+    /^Syntax Warning/ { next }
+    table { print $1, $(NF - 4) }
+    /^---/ { table = 1 }' | sed -E 's/^[A-Z]{6}\+//'
 }
-pdf_embeds() { pdf_fonts "$1" | grep -Fx -- "$2 yes" >/dev/null; }
-# Every font the PDF uses is an embedded Inter or JetBrains Mono face.
-pdf_embeds_only_vendored_fonts() {
-  local fonts result=0
-  fonts="$(pdf_fonts "$1")" || return 1
-  grep -vE '^(Inter|JetBrainsMono)-[A-Za-z]+ yes$' <<<"$fonts" >/dev/null || result=$?
-  if [[ -z "$fonts" || "$result" != 1 ]]; then
-    printf '# %s uses (font, embedded): %s\n' "${1##*/}" "$(tr '\n' ',' <<<"$fonts")"
+# These two take a list that pdf_fonts printed.
+fonts_embed() { grep -Fx -- "$2 yes" <<<"$1" >/dev/null; }
+fonts_embed_only_vendored() {
+  local vendored result=0
+  vendored="$(vendored_fonts | sed -E 's#.*/(.*)\.ttf$#\1 yes#')" || return 1
+  grep -vFx -- "$vendored" <<<"$1" >/dev/null || result=$?
+  if [[ -z "$vendored" || -z "$1" || "$result" != 1 ]]; then
+    printf '# fonts, and whether embedded: %s\n' "$(tr '\n' ',' <<<"$1")"
     return 1
   fi
 }
@@ -186,12 +196,13 @@ kicker='Σ WORKING PAPER'
 # than from an extension directory, and the PDF embeds those fonts and no
 # others.
 pdf_font_checks() {
-  local d="$2"
+  local d="$2" fonts
+  fonts="$(pdf_fonts "$d/paper.pdf")" || fonts=""
   check "$1 fonts/ copy matches the vendored fonts" diff -r "$root/_extensions/policyengine/fonts" "$d/fonts"
   check "$1 PDF takes every font from the fonts/ copy" fontspec_uses_fonts_copy "$d/paper.log"
-  check "$1 PDF embeds Inter" pdf_embeds "$d/paper.pdf" Inter-Regular
-  check "$1 PDF embeds JetBrains Mono" pdf_embeds "$d/paper.pdf" JetBrainsMono-Regular
-  check "$1 PDF embeds only the vendored fonts" pdf_embeds_only_vendored_fonts "$d/paper.pdf"
+  check "$1 PDF embeds Inter" fonts_embed "$fonts" Inter-Regular
+  check "$1 PDF embeds JetBrains Mono" fonts_embed "$fonts" JetBrainsMono-Regular
+  check "$1 PDF embeds only the vendored fonts" fonts_embed_only_vendored "$fonts"
 }
 
 # Control: a PDF that names both fonts without embedding them. Poppler
@@ -207,11 +218,10 @@ cat >"$work/unembedded.pdf" <<'EOF'
 trailer <</Root 1 0 R>>
 EOF
 embedding_checks_reject_unembedded_fonts() {
-  local pdf="$work/unembedded.pdf" fonts
-  fonts="$(pdf_fonts "$pdf" 2>/dev/null)" || return 1
+  local fonts
+  fonts="$(pdf_fonts "$work/unembedded.pdf")" || return 1
   [[ "$fonts" == $'Inter-Regular no\nJetBrainsMono-Regular no' ]] || return 1
-  ! pdf_embeds "$pdf" Inter-Regular 2>/dev/null &&
-    ! pdf_embeds_only_vendored_fonts "$pdf" >/dev/null 2>&1
+  ! fonts_embed "$fonts" Inter-Regular && ! fonts_embed_only_vendored "$fonts" >/dev/null
 }
 check "the embedding checks fail when the fonts are not embedded" embedding_checks_reject_unembedded_fonts
 
