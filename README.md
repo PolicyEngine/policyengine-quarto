@@ -14,13 +14,15 @@ Metadata:
 
 - `wordmark`: the PolicyEngine wordmark heads the PDF and HTML title blocks;
   defaults to `true`. Set `wordmark: false` (or `no`, `off`) to omit it from a
-  document, or set it under one format to omit it there only. When no author
-  lists an affiliation, the title block falls back to the theme's affiliation
+  document, or set it under one format to omit it there only. When the
+  document's front matter lists no affiliation, under an author or in
+  `affiliations`, the title block falls back to the theme's affiliation
   (`policyengine-theme.affiliation`, "PolicyEngine"). The wordmark replaces
   that byline only when the affiliation is plain text equal to the wordmark's
   text alternative (`policyengine-theme.wordmark-alt`), so a theme with
   another affiliation, or a linked one, keeps its byline. Author affiliations
-  print by name, whatever the wordmark setting.
+  print by name, whatever the wordmark setting. The theme's
+  `wordmark-svg` and `wordmark-pdf` keys name the image for HTML and PDF.
 - `kicker`: short register line above the title; defaults to `WORKING PAPER`.
 - `revision`: revision number shown with the ISO document date.
 - `status`: Markdown body for the status banner; the format supplies its label.
@@ -43,8 +45,8 @@ include it. In an untagged PDF from XeLaTeX (the formats' engine) or
 LuaLaTeX, the wordmark also carries its name as ActualText. Extractors that
 honour ActualText, such as Poppler's `pdftotext` and MuPDF, read
 "PolicyEngine" as the title block's first line; others, such as pypdf, skip
-the wordmark. In a tagged PDF (Quarto's `pdf-standard`), the figure's `/Alt`
-holds the name instead.
+the wordmark. In a tagged PDF, such as one rendered with
+`pdf-standard: ua-2`, the figure's `/Alt` holds the name instead.
 
 ## Development
 
@@ -56,8 +58,8 @@ paper formats with and without the wordmark, and the base HTML format with it,
 and checks each title block: the wordmark's place and text, the byline rules,
 special characters in the alt text, a LuaLaTeX render, the opt-outs, embedded
 HTML and a website project. It needs Quarto, XeLaTeX, LuaLaTeX, xmllint,
-rsvg-convert, Poppler utilities and ImageMagick 6 or 7. CI runs it on every
-pull request.
+rsvg-convert, Poppler utilities and ImageMagick 6 or 7. CI runs it on
+pull requests and on pushes to main.
 
 The PDF wordmark is a vector conversion of
 `_extensions/policyengine/assets/policyengine-wordmark-assets/policyengine-wordmark.svg`, committed so

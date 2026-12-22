@@ -104,7 +104,7 @@ local function plain(value)
 end
 
 function Meta(meta)
-  -- Only this filter sets these; a document's own values are dropped.
+  -- Clear any values the document's own metadata sets for these keys.
   for _, key in ipairs(derived) do
     meta[key] = nil
   end
