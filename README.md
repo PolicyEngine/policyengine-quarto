@@ -33,7 +33,8 @@ Metadata:
 See `example/paper.qmd` for a minimal two-format paper.
 
 Rendering copies `policyengine-wordmark-assets/` beside the document for both
-formats and `fonts/` for PDF. Quarto merges each into an existing directory of
+formats and `fonts/` for PDF; the PDF formats load Inter and JetBrains Mono
+from that `fonts/` copy. Quarto merges each into an existing directory of
 that name, replacing files that share a name, and stops if a plain file has
 the name, so treat both names as reserved. Projects with an output directory
 also copy the linked SVG into the corresponding asset directory beside each
@@ -54,10 +55,12 @@ the wordmark. In a tagged PDF, such as one rendered with
 wordmark still matches the SVG: at 96 dpi, fewer than 0.1% of pixels may differ
 by more than 2% in any colour channel (a smaller change in colour passes), and
 a control confirms that recolouring one letter fails. It then renders both
-paper formats with and without the wordmark, and the base HTML format with it,
-and checks each title block: the wordmark's place and text, the byline rules,
-special characters in the alt text, a LuaLaTeX render, the opt-outs, embedded
-HTML and a website project. It needs Quarto, XeLaTeX, LuaLaTeX, xmllint,
+paper formats with and without the wordmark, and the base PDF and HTML formats
+with it, and checks each title block: the wordmark's place and text, the byline
+rules, special characters in the alt text, a LuaLaTeX render, the opt-outs,
+embedded HTML and a website project. For the example and the base PDF, it also
+checks that the fonts load from the `fonts/` copy and that the PDF embeds only
+Inter and JetBrains Mono. It needs Quarto, XeLaTeX, LuaLaTeX, xmllint,
 rsvg-convert, Poppler utilities and ImageMagick 6 or 7. CI runs it on
 pull requests and on pushes to main.
 
